@@ -23,91 +23,23 @@ Ta VM Oracle surveille des pages web. Quand l'une change, elle **appelle ton iPh
 
 ---
 
-## 1. Créer les deux comptes Linphone (gratuit)
+## Installation
 
-1. Sur <https://subscribe.linphone.org>, crée un compte pour le **bot** (ex. `remi-agent`).
-2. Crée un second compte pour **toi** (ex. `remi-iphone`).
-3. Mots de passe : évite les caractères `;` et `$` (ou mets la valeur entre apostrophes dans `.env`).
+Tout est détaillé pas à pas dans **[INSTALLATION.md](INSTALLATION.md)** : comptes Linphone, création de la VM Oracle (Ampere, offre gratuite), ouverture des ports, Docker, configuration et premier appel de test.
 
-## 2. Préparer l'iPhone
-
-1. Installe **Linphone** depuis l'App Store.
-2. Connecte-toi avec **ton** compte (`remi-iphone`), pas celui du bot.
-3. Autorise les **notifications** quand l'appli le demande (indispensable pour que ça sonne appli fermée).
-4. Test rapide : depuis un autre appareil ou un ami avec Linphone, appelle ton compte appli fermée. Si ça sonne, la partie iPhone est prête.
-
-## 3. Récupérer une clé Gemini
-
-Sur <https://aistudio.google.com/apikey>, crée une clé API.
-
-## 4. Ouvrir les ports sur Oracle Cloud
-
-Il faut ouvrir **UDP 5060** (SIP) et **UDP 10000-10100** (la voix), à deux endroits :
-
-**a) Dans la console Oracle** : Networking > Virtual Cloud Networks > ton VCN > Security Lists > Default > *Add Ingress Rules* :
-- Source `0.0.0.0/0`, protocole **UDP**, port de destination `5060`
-- Source `0.0.0.0/0`, protocole **UDP**, ports de destination `10000-10100`
-
-**b) Sur la VM** (les images Ubuntu d'Oracle ont un pare-feu iptables qui bloque tout par défaut) :
+En résumé, sur la VM :
 
 ```bash
-sudo iptables -L INPUT --line-numbers      # repère le numéro de la ligne "REJECT"
-# Insère les règles AVANT la ligne REJECT (ici on suppose qu'elle est en position 6)
-sudo iptables -I INPUT 6 -p udp --dport 5060 -j ACCEPT
-sudo iptables -I INPUT 6 -p udp --dport 10000:10100 -j ACCEPT
-sudo netfilter-persistent save
-```
-
-Rien d'autre n'est exposé : l'API d'Asterisk (8088) et le bot (7860) n'écoutent que sur `127.0.0.1`, et ne gênent pas ton portfolio.
-
-## 5. Installer
-
-Sur une VM Ubuntu neuve, installe d'abord Docker (Compose est inclus) :
-
-```bash
-curl -fsSL https://get.docker.com | sudo sh
-sudo usermod -aG docker $USER   # puis déconnecte-toi / reconnecte-toi
-```
-
-Ensuite :
-
-```bash
-git clone https://github.com/<ton-compte>/callme-agent.git
-cd callme-agent
-cp .env.example .env
-nano .env            # remplis PUBLIC_IP, les comptes Linphone, GOOGLE_API_KEY, ARI_PASSWORD, WATCH_URLS
-bash setup.sh        # génère la config Asterisk à partir de .env
+git clone https://github.com/<ton-compte>/callme-agent.git && cd callme-agent
+cp .env.example .env && nano .env
+bash setup.sh
 docker compose up -d --build
+docker compose exec watcher python appeler.py --maintenant "Test" "Appel de test."
 ```
 
-À chaque modification de `.env` : `bash setup.sh && docker compose up -d --force-recreate`.
+**Appel manqué ?** La nouvelle reste en attente. Le watcher réessaie (2 fois par défaut, espacées de 15 min), et tu peux aussi **appeler le bot toi-même** depuis Linphone (ex. `remi-agent@sip.linphone.org`) : il te donnera la nouvelle. Seul ton compte est accepté.
 
-> Le fichier `.gitattributes` force les fins de ligne Linux : sans lui, Git sous Windows pourrait convertir `setup.sh` en CRLF et le casser sur la VM.
-
-## 6. Vérifier
-
-```bash
-# Version d'Asterisk : il faut >= 22.6 (canal WebSocket + authentification SHA-256)
-docker compose exec asterisk asterisk -rx "core show version"
-
-# Le bot doit être "Registered" auprès de sip.linphone.org
-docker compose exec asterisk asterisk -rx "pjsip show registrations"
-
-# Le canal WebSocket doit être chargé
-docker compose exec asterisk asterisk -rx "module show like websocket"
-```
-
-## 7. Premier appel de test
-
-```bash
-docker compose exec watcher python appeler.py --maintenant "Test" "Ceci est un appel de test de ton agent."
-```
-
-Ton iPhone sonne. Décroche : l'agent te salue et t'annonce le test. Dis « au revoir » : il raccroche tout seul.
-
-**Appel manqué ?** La nouvelle reste en attente. Le watcher réessaie (2 fois par défaut, espacées de 15 min), et tu peux aussi **appeler le bot toi-même** depuis Linphone (`remi-agent@sip.linphone.org`) : il te donnera la nouvelle. Seul ton compte est accepté.
-
-## 8. Utilisation au quotidien
+## Utilisation au quotidien
 
 - **Surveiller des pages** : mets les URL dans `WATCH_URLS` (séparées par des espaces). Au premier passage, le watcher mémorise l'état de chaque page sans appeler. Ensuite, il t'appelle à chaque changement.
 - **Heures silencieuses** : `QUIET_HOURS=22-8` → pas d'appel la nuit. Les nouveautés de la nuit sont regroupées en un seul appel le matin.
@@ -142,9 +74,8 @@ Ton iPhone sonne. Décroche : l'agent te salue et t'annonce le test. Dis « au r
 | Symptôme | Piste |
 |---|---|
 | `pjsip show registrations` affiche **Rejected** | Mauvais identifiant/mot de passe du bot, ou Asterisk trop ancien pour SHA-256 (il faut ≥ 22.2). Logs : `docker compose logs asterisk`. |
-| L'image Asterisk ne démarre pas (`exec format error`) | L'image n'existe pas pour ARM (Ampere). Dis-le-moi, je te fais un Dockerfile qui compile Asterisk. |
-| L'iPhone **ne sonne pas** | Vérifie que tu es connecté à ton compte dans Linphone et que les notifications sont autorisées. Fais le test de la section 2. |
-| Tu décroches mais **pas de son** | Ports UDP 10000-10100 fermés (section 4), ou `PUBLIC_IP` faux. Dans Linphone : Paramètres > Appels > Chiffrement média → **Aucun**. |
+| L'iPhone **ne sonne pas** | Vérifie que tu es connecté à ton compte dans Linphone et que les notifications sont autorisées. Ferme et rouvre l'appli, puis refais un test. |
+| Tu décroches mais **pas de son** | Ports UDP 10000-10100 fermés (INSTALLATION.md, étapes 3 et 5), ou `PUBLIC_IP` faux. Dans Linphone : Paramètres > Appels > Chiffrement média → **Aucun**. |
 | Ça décroche puis **raccroche tout de suite** | Le bot n'arrive pas à joindre Gemini : `docker compose logs bot` (clé invalide, quota dépassé, nom de modèle inconnu). |
 | Le watcher dit « Asterisk injoignable » | `ARI_PASSWORD` différent entre `.env` et la config générée : relance `bash setup.sh` puis recrée les conteneurs. |
 

@@ -4,11 +4,16 @@
 
 services:
   asterisk:
-    # Asterisk >= 22.6 requis (canal WebSocket + auth SHA-256 pour Linphone)
-    image: andrius/asterisk:latest
+    # Asterisk 23 (canal WebSocket + auth SHA-256 pour Linphone), image dispo en amd64 et arm64 (Ampere)
+    image: andrius/asterisk:23
     network_mode: host
+    environment:
+      # L'entrypoint de l'image aligne l'utilisateur asterisk sur ton UID/GID (droits sur asterisk/etc)
+      PUID: "${HOST_UID:-1000}"
+      PGID: "${HOST_GID:-1000}"
+      TZ: "${TZ:-Europe/Paris}"
     volumes:
-      - ./asterisk/etc:/etc/asterisk:ro
+      - ./asterisk/etc:/etc/asterisk
     restart: unless-stopped
 
   bot:
