@@ -35,6 +35,7 @@ from pipecat_asterisk import AsteriskWebsocketTransport
 DATA_DIR = Path(os.getenv("DATA_DIR", "/data"))
 PENDING_FILE = DATA_DIR / "pending.json"
 HISTORY_DIR = DATA_DIR / "history"
+PERSONA_FILE = Path(os.getenv("PERSONA_FILE", "/app/persona.md"))
 
 USER_NAME = os.getenv("USER_FIRST_NAME", "Rémi")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL") or None
@@ -64,19 +65,46 @@ def take_pending_event() -> dict | None:
     return event
 
 
+DEFAULT_PERSONA = """Tu es l'agent IA personnel de {name}.
+Parle en français, tutoie-le, ton naturel et détendu."""
+
+
+def load_persona() -> str:
+    """Personnalité de l'agent, modifiable sans toucher au code (persona.md à la racine du projet)."""
+    try:
+        text = PERSONA_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        text = ""
+    if not text:
+        logger.warning(f"{PERSONA_FILE} absent ou vide : personnalité par défaut")
+        text = DEFAULT_PERSONA
+    return text.replace("{name}", USER_NAME)
+
+
+def time_of_day(now: datetime) -> str:
+    if 5 <= now.hour < 12:
+        return "le matin"
+    if 12 <= now.hour < 18:
+        return "l'après-midi"
+    return "le soir"
+
+
 def build_instructions(event: dict | None) -> str:
-    base = f"""Tu es l'agent IA personnel de {USER_NAME}. Tu lui parles au téléphone.
-Règles :
-- Parle en français, tutoie-le, ton naturel et détendu.
-- Phrases courtes : c'est un appel, pas un texte. Pas de listes, pas de markdown.
-- Si tu ne sais pas quelque chose, dis-le simplement. N'invente rien.
+    now = datetime.now()
+    base = f"""{load_persona()}
+
+Contexte : tu parles à {USER_NAME} au téléphone. Il est {now:%H:%M}, {time_of_day(now)}.
+
+Règles qui priment sur tout le reste :
+- Parle en français. Phrases courtes : c'est un appel, pas un texte. Pas de listes, pas de markdown.
+- Si tu ne sais pas quelque chose, dis-le simplement. N'invente jamais de faits.
 - Quand {USER_NAME} dit au revoir ou n'a plus de questions, dis au revoir en une phrase,
   puis appelle l'outil "raccrocher"."""
 
     if not event or not event.get("items"):
         return base + f"""
 
-Il n'y a aucune nouveauté en attente. {USER_NAME} t'appelle pour discuter :
+Il n'y a aucune nouveauté en attente. {USER_NAME} t'appelle :
 salue-le, dis-lui qu'il n'y a rien de nouveau, et demande ce que tu peux faire pour lui."""
 
     blocks = []

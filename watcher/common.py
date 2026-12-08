@@ -18,6 +18,8 @@ ARI_USER = "agent"
 ARI_PASSWORD = os.getenv("ARI_PASSWORD", "")
 MY_SIP_USER = os.getenv("MY_SIP_USER", "")
 BOT_SIP_USER = os.getenv("BOT_SIP_USER", "")
+# Nom affiché sur l'iPhone quand l'agent appelle
+AGENT_NAME = os.getenv("AGENT_NAME", "Agent IA")
 
 QUIET_HOURS = os.getenv("QUIET_HOURS", "").strip()
 MIN_MINUTES_BETWEEN_CALLS = float(os.getenv("MIN_MINUTES_BETWEEN_CALLS", "15"))
@@ -113,7 +115,7 @@ def place_call() -> bool:
             "context": "bot-call",
             "extension": "s",
             "priority": "1",
-            "callerId": f'"Agent IA" <{BOT_SIP_USER}>',
+            "callerId": f'"{AGENT_NAME}" <{BOT_SIP_USER}>',
             "timeout": "45",  # secondes de sonnerie
         }
     )

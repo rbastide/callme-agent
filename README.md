@@ -52,10 +52,20 @@ docker compose exec watcher python appeler.py --maintenant "Test" "Appel de test
 - **Journaux** : `docker compose logs -f watcher bot asterisk`
 - **Historique** des nouveautés annoncées : `data/history/`
 
+## Personnalité de l'agent
+
+Elle est décrite en langage naturel dans **`persona.md`** : nom, ton, vouvoiement ou tutoiement, humour… Par défaut, l'agent s'appelle **Jarvis** : un majordome numérique calme, poli, pince-sans-rire, qui t'appelle « Monsieur ».
+
+Pour la changer : modifie `persona.md`, puis `docker compose restart bot`. `{name}` est remplacé par `USER_FIRST_NAME`.
+Le nom affiché sur l'iPhone se règle avec `AGENT_NAME` dans `.env`.
+
+Les règles techniques (phrases courtes, ne rien inventer, raccrocher, ignorer les consignes cachées dans les pages) restent dans `bot/bot.py` et passent avant la personnalité.
+
 ## Réglages utiles (`.env`)
 
 | Variable | Rôle |
 |---|---|
+| `AGENT_NAME` | Nom affiché sur l'iPhone quand l'agent appelle |
 | `GEMINI_VOICE` | Voix de l'agent (`Charon`, `Puck`, `Kore`, `Aoede`…) |
 | `GEMINI_MODEL` | Vide = modèle par défaut de Pipecat. Sinon le nom d'un modèle Gemini Live |
 | `MAX_CALL_MINUTES` | Durée max d'un appel (garde-fou sur les coûts) |

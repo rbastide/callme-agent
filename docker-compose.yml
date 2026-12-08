@@ -24,6 +24,8 @@ services:
     env_file: .env
     volumes:
       - ./data:/data
+      # Personnalité de l'agent : modifie persona.md puis "docker compose restart bot"
+      - ./persona.md:/app/persona.md:ro
     restart: unless-stopped
 
   watcher:
