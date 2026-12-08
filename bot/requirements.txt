@@ -1,0 +1,5 @@
+pipecat-ai[google,silero]==1.18.0
+pipecat-asterisk==0.1.4
+fastapi
+uvicorn
+loguru

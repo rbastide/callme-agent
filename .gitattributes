@@ -1,0 +1,3 @@
+# Fins de ligne Linux partout : le projet tourne sur la VM, même s'il est commité depuis Windows
+* text=auto eol=lf
+*.sh text eol=lf

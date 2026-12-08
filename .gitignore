@@ -1,0 +1,5 @@
+.env
+asterisk/etc/
+data/*
+!data/.gitkeep
+__pycache__/
