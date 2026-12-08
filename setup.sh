@@ -29,6 +29,17 @@ for v in PUBLIC_IP LOCAL_NET BOT_SIP_USER BOT_SIP_PASSWORD MY_SIP_USER GOOGLE_AP
 done
 [[ $missing -eq 0 ]] || exit 1
 
+# Les identifiants Linphone s'écrivent SANS le domaine (remi-agent, pas remi-agent@sip.linphone.org)
+for v in BOT_SIP_USER MY_SIP_USER; do
+  if [[ "${!v}" == *@* || "${!v}" == sip:* ]]; then
+    echo "$v doit contenir seulement l'identifiant, sans 'sip:' ni '@sip.linphone.org'." >&2
+    echo "  Actuellement : $v=${!v}" >&2
+    echo "  Attendu      : $v=$(echo "${!v}" | sed -e 's/^sip://' -e 's/@.*//')" >&2
+    missing=1
+  fi
+done
+[[ $missing -eq 0 ]] || exit 1
+
 if ! command -v python3 >/dev/null; then
   echo "python3 introuvable : sudo apt install python3" >&2
   exit 1
