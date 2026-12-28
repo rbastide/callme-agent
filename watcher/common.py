@@ -9,6 +9,7 @@ import urllib.request
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 DATA_DIR = Path(os.getenv("DATA_DIR", "/data"))
 PENDING_FILE = DATA_DIR / "pending.json"
@@ -25,6 +26,9 @@ QUIET_HOURS = os.getenv("QUIET_HOURS", "").strip()
 MIN_MINUTES_BETWEEN_CALLS = float(os.getenv("MIN_MINUTES_BETWEEN_CALLS", "15"))
 MAX_CALL_ATTEMPTS = int(os.getenv("MAX_CALL_ATTEMPTS", "2"))
 MAX_DETAILS_CHARS = 4000
+USER_AGENT = "Mozilla/5.0 (X11; Linux aarch64) AgentIA-watcher/1.0"
+# Les appels quotidiens sont à l'heure de Paris, quel que soit le fuseau de la machine
+PARIS = ZoneInfo("Europe/Paris")
 
 
 def log(msg: str) -> None:
@@ -47,24 +51,38 @@ def load_pending() -> dict | None:
         return None
 
 
-def add_news(title: str, details: str, source: str) -> dict:
-    """Ajoute une nouveauté à la file. Plusieurs nouveautés non annoncées sont regroupées en un seul appel."""
+def _add_item(item: dict, pending: dict | None) -> dict:
     now = datetime.now().isoformat(timespec="seconds")
-    pending = load_pending() or {
+    pending = pending or {
         "id": f"{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}",
         "created_at": now,
         "items": [],
         "attempts": 0,
         "last_attempt_at": None,
     }
-    pending["items"].append(
-        {"title": title, "details": details[:MAX_DETAILS_CHARS], "source": source, "detected_at": now}
-    )
+    pending["items"].append({**item, "detected_at": now})
     pending["updated_at"] = now
     # Nouvelle info : on autorise de nouveau les essais d'appel
     pending["attempts"] = 0
     _write_json_atomic(PENDING_FILE, pending)
     return pending
+
+
+def add_news(title: str, details: str, source: str) -> dict:
+    """Ajoute une nouveauté à la file. Plusieurs nouveautés non annoncées sont regroupées en un seul appel."""
+    return _add_item({"title": title, "details": details[:MAX_DETAILS_CHARS], "source": source}, load_pending())
+
+
+def add_revue(revue: dict) -> dict:
+    """Ajoute la revue d'actualité à la file. Elle remplace une revue précédente que tu n'as pas entendue."""
+    pending = load_pending()
+    if pending:
+        pending["items"] = [i for i in pending["items"] if i.get("kind") != "revue"]
+    return _add_item(
+        {"kind": "revue", "title": "Revue d'actualité", "details": revue["texte"], "infos": revue["infos"],
+         "source": "revue d'actualité"},
+        pending,
+    )
 
 
 def in_quiet_hours(now: datetime | None = None) -> bool:

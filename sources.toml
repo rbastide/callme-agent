@@ -1,0 +1,119 @@
+# Sources de la revue d'actualité lue pendant les appels quotidiens.
+# Après une modification : docker compose restart watcher
+# Pour voir le texte sans appeler : docker compose exec watcher python revue.py
+#
+# type : rss       flux RSS
+#        html      page de liste avec des <article> datés (balise <time>)
+#        gdacs     flux RSS de GDACS (niveau d'alerte, événement en cours)
+#        aha       flux RSS, puis lecture du dernier bulletin de l'AHA Centre
+#        vigilance API Météo-France (clé METEOFRANCE_API_KEY dans .env)
+# Options : exclure (regex sur le titre), garder (regex exigée dans le titre ou le résumé),
+#           heures_utc (heures de visite autorisées, sinon la dernière copie est réutilisée),
+#           memoire_jours (durée pendant laquelle une info annoncée n'est pas répétée, 30 par défaut)
+
+# --- Thèmes : ce qui compte comme important ----------------------------------
+# "important" est donné à Gemini. "mots_cles" (regex) sert au tri de secours si Gemini est injoignable.
+
+[themes.ia]
+nom = "Intelligence artificielle"
+important = "Sortie majeure de modèle, décision ou loi importante, percée notable."
+mots_cles = '\b(lance|dévoile|sort|présente)\b.*\b(modèle|gpt|claude|gemini|mistral|llama)|\bAI Act\b|\bloi\b|régulation|\bCNIL\b|percée'
+
+[themes.cyber]
+nom = "Cybersécurité"
+important = "Faille critique ou exploitée, attaque majeure, surtout en France. Priorité à PHP, MySQL, Apache, WordPress, Microsoft et Linux."
+mots_cles = 'critique|exploitée|zero.?day|cyberattaque|ransomware|rançongiciel|fuite de|vol de données|vulnérabilité.*(php|mysql|apache|wordpress|microsoft|linux)'
+
+[themes.voitures]
+nom = "Voitures : ADAS et conduite autonome"
+important = "Autorisation ou loi, lancement important, accident ou rappel majeur."
+mots_cles = 'autoris|dérogation|homologu|\bloi\b|accident|rappel|robotaxi.*(lance|ouvre|arrive)|(lance|ouvre|livre).*(robotaxi|cybercab|sans (chauffeur|conducteur))'
+
+[themes.meteo]
+nom = "Météo France"
+important = "Vigilance orange ou rouge, tempête, neige, canicule ou crue notable."
+mots_cles = 'vigilance (orange|rouge)|alerte rouge|tempête|neige|canicule|\bcrues?\b|inondation'
+
+[themes.monde]
+nom = "Catastrophes dans le monde"
+important = "Alerte GDACS orange ou rouge, ou catastrophe avec un lourd bilan."
+mots_cles = 'alerte (orange|rouge)'
+
+# --- Sources -----------------------------------------------------------------
+
+[[sources]]
+nom = "Blog du Modérateur"
+theme = "ia"
+type = "html"  # robots.txt interdit les flux (/feed/), pas la page
+url = "https://www.blogdumoderateur.com/ia/"
+
+[[sources]]
+nom = "Le Monde Informatique"
+theme = "ia"
+type = "rss"
+url = "https://www.lemondeinformatique.fr/flux/donnees-ia.xml"
+
+[[sources]]
+nom = "Actu.ai"
+theme = "ia"
+type = "rss"
+url = "https://www.actu.ai/feed.xml"
+
+[[sources]]
+nom = "Le Monde Informatique"
+theme = "cyber"
+type = "rss"
+url = "https://www.lemondeinformatique.fr/flux/cybersecurite-conformite.xml"
+
+[[sources]]
+nom = "Cyberattaque.org"
+theme = "cyber"
+type = "rss"
+url = "https://www.cyberattaque.org/feed/"
+
+[[sources]]
+nom = "CERT-FR"
+theme = "cyber"
+type = "rss"
+url = "https://cert.cyber.gouv.fr/alerte/feed/"
+
+[[sources]]
+nom = "voiture-autonome.net"
+theme = "voitures"
+type = "html"
+url = "https://www.voiture-autonome.net/"
+
+# Décembre 2026 : le site répond 429 (protection anti-robot). L'échec est noté dans les logs.
+[[sources]]
+nom = "Autonext"
+theme = "voitures"
+type = "html"
+url = "https://autonext.co/fr/news"
+garder = 'ADAS|autonom|robotaxi|sans (chauffeur|conducteur)|aides? à la conduite|\bFSD\b|Waymo|Autopilot'
+
+[[sources]]
+nom = "Météo-France"
+theme = "meteo"
+type = "vigilance"
+url = "https://public-api.meteofrance.fr/public/DPVigilance/v1/cartevigilance/encours"
+memoire_jours = 2
+
+[[sources]]
+nom = "franceinfo"
+theme = "meteo"
+type = "rss"
+url = "https://www.franceinfo.fr/environnement/meteo.rss"
+exclure = '^Météo France \d'  # bulletins télé sans contenu
+
+[[sources]]
+nom = "GDACS"
+theme = "monde"
+type = "gdacs"
+url = "https://www.gdacs.org/xml/rss.xml"
+heures_utc = "04:00-06:45"  # Visit-time de leur robots.txt : lu le matin, réutilisé le soir
+
+[[sources]]
+nom = "AHA Centre"
+theme = "monde"
+type = "aha"
+url = "https://ahacentre.org/category/weekly-disaster-update/feed/"

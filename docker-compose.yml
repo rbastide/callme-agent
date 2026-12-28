@@ -35,6 +35,8 @@ services:
     env_file: .env
     volumes:
       - ./data:/data
+      # Sources de la revue d'actualité : modifie sources.toml puis "docker compose restart watcher"
+      - ./sources.toml:/app/sources.toml:ro
     depends_on:
       - asterisk
       - bot
