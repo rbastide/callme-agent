@@ -76,6 +76,19 @@ Le nom affiché sur l'iPhone se règle avec `AGENT_NAME` dans `.env`.
 
 Les règles techniques (phrases courtes, ne rien inventer, raccrocher, ignorer les consignes cachées dans les pages) restent dans `bot/bot.py` et passent avant la personnalité.
 
+## Veille d'actualités
+
+Le service `news` lit des flux RSS (franceinfo, Le Monde, BBC, Numerama, CERT-FR par défaut) toutes les 20 min et fait trier chaque nouveau titre par Gemini :
+
+| Niveau | Quand l'agent t'appelle |
+|---|---|
+| grosse actu (score ≥ `NEWS_MIN_SCORE`, 7 par défaut) | au prochain créneau `NEWS_CALL_SLOTS` (défaut : 7h30, 12h15, 19h30), regroupée en un « point actus » |
+| demande ton attention | au prochain créneau, annoncée en premier |
+| urgent | tout de suite, même la nuit (au plus `NEWS_URGENT_MAX_PER_DAY` fois par jour) |
+
+Pas d'actu notable → pas d'appel. Règle tes centres d'intérêt avec `NEWS_INTERESTS` et tes sources avec `NEWS_FEEDS`.
+Garde `QUIET_HOURS` compatible avec les créneaux (ex. `22-7` pour un appel à 7h30). Journal : `docker compose logs -f news`.
+
 ## Réglages utiles (`.env`)
 
 | Variable | Rôle |
@@ -104,6 +117,7 @@ Les règles techniques (phrases courtes, ne rien inventer, raccrocher, ignorer l
 | `pjsip show registrations` affiche **Rejected** | Mauvais identifiant/mot de passe du bot, ou Asterisk trop ancien pour SHA-256 (il faut ≥ 22.2). Logs : `docker compose logs asterisk`. |
 | L'iPhone **ne sonne pas** | Vérifie que tu es connecté à ton compte dans Linphone et que les notifications sont autorisées. Ferme et rouvre l'appli, puis refais un test. |
 | Tu décroches mais **pas de son** | Ports UDP 10000-10100 fermés (INSTALLATION.md, étapes 3 et 5), ou `PUBLIC_IP` faux. Dans Linphone : Paramètres > Appels > Chiffrement média → **Aucun**. |
+| L'iPhone refuse l'appel (`488 Not acceptable here`) ou l'appel **se coupe ~30 s après avoir décroché** | Linphone exige le chiffrement (d'où `media_encryption = sdes`) et ses réponses SIP sont trop grosses pour l'UDP sur Oracle (d'où la signalisation en TCP vers sip.linphone.org). Les deux sont déjà réglés dans `asterisk/templates/pjsip.conf`. |
 | Ça décroche puis **raccroche tout de suite** | Le bot n'arrive pas à joindre Gemini : `docker compose logs bot` (clé invalide, quota dépassé, nom de modèle inconnu). |
 | Le watcher dit « Asterisk injoignable » | `ARI_PASSWORD` différent entre `.env` et la config générée : relance `bash setup.sh` puis recrée les conteneurs. |
 

@@ -41,3 +41,18 @@ services:
       - asterisk
       - bot
     restart: unless-stopped
+
+  # Veille d'actualités (flux RSS triés par Gemini) : appels aux créneaux NEWS_CALL_SLOTS,
+  # ou immédiatement si une actu est jugée urgente
+  news:
+    build: ./watcher
+    command: ["python", "news.py"]
+    network_mode: host
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    env_file: .env
+    volumes:
+      - ./data:/data
+    depends_on:
+      - asterisk
+      - bot
+    restart: unless-stopped
