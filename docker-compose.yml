@@ -35,15 +35,13 @@ services:
     env_file: .env
     volumes:
       - ./data:/data
-      # Sources de la revue d'actualité : modifie sources.toml puis "docker compose restart watcher"
-      - ./sources.toml:/app/sources.toml:ro
     depends_on:
       - asterisk
       - bot
     restart: unless-stopped
 
   # Veille d'actualités (flux RSS triés par Gemini) : appels aux créneaux NEWS_CALL_SLOTS,
-  # ou immédiatement si une actu est jugée urgente
+  # ou immédiatement si une actu est jugée urgente. Matin et soir (NEWS_REVUE_SLOTS) : revue d'actualité
   news:
     build: ./watcher
     command: ["python", "news.py"]
@@ -52,6 +50,8 @@ services:
     env_file: .env
     volumes:
       - ./data:/data
+      # Sources de la revue : modifie sources.toml puis "docker compose restart news"
+      - ./sources.toml:/app/sources.toml:ro
     depends_on:
       - asterisk
       - bot

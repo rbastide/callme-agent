@@ -5,9 +5,12 @@ Trois niveaux :
 - "attention" : te concerne / demande une action -> prochain créneau, annoncée en premier
 - "urgent"    : très important               -> appel immédiat, à toute heure (avec un plafond par jour)
 
-Créneaux (NEWS_CALL_SLOTS, défaut "07:30 12:15 19:30") : à l'heure dite, les actus en file sont
+Créneau (NEWS_CALL_SLOTS, défaut "12:15") : à l'heure dite, les actus en file sont
 résumées en un seul « point actus » et l'appel part via la file habituelle (pending.json), donc
 avec les mêmes réessais que le reste (MAX_CALL_ATTEMPTS, MIN_MINUTES_BETWEEN_CALLS).
+
+Le matin et le soir (NEWS_REVUE_SLOTS, défaut "07:45 20:00"), l'appel lit à la place la revue
+d'actualité préparée par revue.py à partir de sources.toml.
 
 Uniquement la bibliothèque standard.
 """
@@ -17,6 +20,7 @@ import hashlib
 import json
 import os
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -24,7 +28,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from html import unescape
 
-from common import DATA_DIR, _write_json_atomic, add_news, log, place_call
+from common import DATA_DIR, DIGEST_SOURCE, _write_json_atomic, add_news, log, place_call
 
 DEFAULT_FEEDS = """
 https://www.franceinfo.fr/titres.rss
@@ -32,14 +36,14 @@ https://www.lemonde.fr/rss/une.xml
 https://www.lemonde.fr/economie/rss_full.xml
 https://feeds.bbci.co.uk/news/world/rss.xml
 https://www.numerama.com/feed/
-https://www.cert.ssi.gouv.fr/alerte/feed/
+https://cert.cyber.gouv.fr/alerte/feed/
 """
 FEEDS = (os.getenv("NEWS_FEEDS") or DEFAULT_FEEDS).split()
 INTERESTS = os.getenv("NEWS_INTERESTS") or (
     "Vit en France. S'intéresse à l'actualité générale (France et monde), à l'économie, "
     "à la tech et à l'IA, et à la cybersécurité. Utilise un iPhone et une VM Linux dans le cloud."
 )
-SLOTS = (os.getenv("NEWS_CALL_SLOTS") or "07:30 12:15 19:30").split()
+SLOTS = (os.getenv("NEWS_CALL_SLOTS") or "12:15").split()
 SLOT_WINDOW_MIN = 60  # si le conteneur redémarre juste après l'heure, le créneau part quand même
 INTERVAL_MIN = float(os.getenv("NEWS_INTERVAL_MIN", "20"))
 MIN_SCORE = int(os.getenv("NEWS_MIN_SCORE", "7"))
@@ -415,11 +419,15 @@ def fire_slot(state: dict, key: str) -> None:
     state["queue"] = []
     save_state(state)
     title = "Point actus" + (f" ({n_att} sujet(s) demandant ton attention)" if n_att else "")
-    add_news(title, details, "veille d'actualités")
+    add_news(title, details, DIGEST_SOURCE)
     log(f"Créneau {key} : point actus mis en file ({len(queue)} actus), le watcher lance l'appel")
 
 
 def main() -> None:
+    from revue import revue_loop  # importé ici : revue.py utilise gemini()
+
+    # Avant le contrôle de la clé : la revue a un tri de secours sans Gemini
+    threading.Thread(target=revue_loop, daemon=True).start()
     if not API_KEY:
         log("GOOGLE_API_KEY manquante : veille d'actualités désactivée")
         while True:

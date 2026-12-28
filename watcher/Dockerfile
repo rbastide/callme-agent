@@ -1,5 +1,5 @@
 FROM python:3.12-slim
-# tzdata : pour que TZ=Europe/Paris soit pris en compte (heures silencieuses, appels quotidiens)
+# tzdata : pour que TZ=Europe/Paris soit pris en compte (heures silencieuses, créneaux d'appel)
 RUN apt-get update && apt-get install -y --no-install-recommends tzdata \
     && rm -rf /var/lib/apt/lists/*
 ENV PYTHONUNBUFFERED=1 HOME=/tmp

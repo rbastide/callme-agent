@@ -13,14 +13,16 @@ from pathlib import Path
 from unittest import mock
 
 os.environ["DATA_DIR"] = tempfile.mkdtemp()
-os.environ.pop("DAILY_CALLS", None)
+os.environ["GOOGLE_API_KEY"] = ""  # aucun essai réel, et pas d'attente entre deux essais
+for name in ("NEWS_REVUE_SLOTS", "NEWS_CALL_SLOTS"):
+    os.environ.pop(name, None)
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "watcher"))
 
 import common  # noqa: E402
+import news  # noqa: E402
 import revue  # noqa: E402
-import watcher  # noqa: E402
 
-NOW = datetime(2026, 12, 28, 7, 40, tzinfo=common.PARIS)
+NOW = datetime(2026, 12, 28, 7, 40, tzinfo=revue.PARIS)
 RSS = {"nom": "Exemple", "theme": "cyber", "type": "rss", "url": "https://exemple.fr/feed"}
 
 
@@ -39,10 +41,10 @@ def info(title: str, url: str = "", days: float = 1, **extra) -> dict:
             "summary": "", "date": NOW - timedelta(days=days), **extra}
 
 
-def all_infos_answer(_system, prompt) -> dict:
+def all_infos_answer(prompt, _schema) -> str:
     """Faux Gemini qui garde tout."""
-    lines = [json.loads(line) for line in prompt.split("</infos>")[0].splitlines() if line.startswith("{")]
-    return {"infos": [{"numeros": [x["numero"]], "texte": f"{x['titre']}, selon {x['source']}."} for x in lines]}
+    lines = [json.loads(line) for line in prompt.split("</infos>")[-2].splitlines() if line.startswith("{")]
+    return json.dumps({"infos": [{"numeros": [x["numero"]], "importance": 8, "texte": f"{x['titre']}, selon {x['source']}."} for x in lines]})
 
 
 class TempDataTest(unittest.TestCase):
@@ -56,7 +58,7 @@ class TempDataTest(unittest.TestCase):
             (common, "PENDING_FILE", self.data / "pending.json"),
             (revue, "HISTORY_DIR", self.data / "history"),
             (revue, "CACHE_DIR", self.data / "cache"),
-            (watcher, "DAILY_FILE", self.data / "daily.json"),
+            (revue, "STATE_FILE", self.data / "revue_state.json"),
         ):
             patch = mock.patch.object(target, name, value)
             patch.start()
@@ -71,7 +73,7 @@ class TempDataTest(unittest.TestCase):
         ), encoding="utf-8")
         with mock.patch.object(revue, "SOURCES_FILE", config), \
                 mock.patch.object(revue, "download", read), \
-                mock.patch.object(revue, "ask_gemini", gemini):
+                mock.patch.object(revue, "gemini", gemini):
             return revue.build_revue(NOW)
 
     def announce(self, item: dict, days_ago: float = 1) -> None:
@@ -161,6 +163,13 @@ class RobustesseTest(TempDataTest):
         result = self.build(lambda s, n: body, gemini=mock.Mock(side_effect=OSError("quota")))
         self.assertEqual(result["texte"], "Voici la revue d'actualité. D'après Exemple : Faille critique.")
 
+    def test_gemini_sature_puis_disponible(self):
+        answers = [RuntimeError("HTTP 503"), json.dumps({"infos": [{"numeros": [1], "importance": 8, "texte": "Ok, Exemple."}]})]
+        with mock.patch.object(revue, "API_KEY", "x"), mock.patch.object(revue.time, "sleep") as sleep:
+            result = self.build(lambda s, n: rss(("Faille", NOW)), gemini=mock.Mock(side_effect=answers))
+        sleep.assert_called_once_with(revue.GEMINI_PAUSE)
+        self.assertEqual(result["texte"], "Voici la revue d'actualité. Ok, Exemple.")
+
     def test_config_illisible_ne_leve_pas(self):
         with mock.patch.object(revue, "SOURCES_FILE", self.data / "absent.toml"):
             self.assertEqual(revue.build_revue(NOW), revue.UNAVAILABLE)
@@ -187,53 +196,73 @@ class TexteTest(TempDataTest):
         fallback = self.build(lambda s, n: body, gemini=mock.Mock(side_effect=OSError("quota")))
         self.assertEqual(len(fallback["infos"]), 5)
 
+    def test_importance_filtree_et_triee(self):
+        answer = {"infos": [{"numeros": [n], "importance": note, "texte": f"Info {n}, Exemple."}
+                            for n, note in ((1, 7), (2, 6), (3, 9))]}
+        result = self.build(lambda s, n: rss(("Faille Apache", NOW), ("Faille MySQL", NOW), ("Faille Debian", NOW)),
+                            gemini=lambda p, s: json.dumps(answer))
+        self.assertEqual(result["texte"], "Voici la revue d'actualité. Info 3, Exemple. Info 1, Exemple.")
+
     def test_ni_url_ni_cve_et_source_citee(self):
         text = "Faille **critique** (CVE-2026-12345) dans Apache, voir https://exemple.fr/a"
         result = self.build(lambda s, n: rss(("Faille", NOW)),
-                            gemini=lambda s, p: {"infos": [{"numeros": [1], "texte": text}]})
+                            gemini=lambda p, s: json.dumps({"infos": [{"numeros": [1], "importance": 8, "texte": text}]}))
         self.assertNotRegex(result["texte"], r"CVE|http|\*")
         self.assertIn("Exemple", result["texte"])
 
 
-class AppelsQuotidiensTest(TempDataTest):
+class CreneauxTest(TempDataTest):
     def test_7h45_et_20h_heure_de_paris_ete_comme_hiver(self):
         for month, utc in ((1, ["06:45", "19:00"]), (7, ["05:45", "18:00"])):
-            slots = watcher.daily_slots(datetime(2026, month, 15, 3, tzinfo=common.PARIS))
+            slots = revue.revue_slots(datetime(2026, month, 15, 3, tzinfo=revue.PARIS))
             self.assertEqual([f"{s:%H:%M}" for s in slots], ["07:45", "20:00"])
             self.assertEqual([f"{s.astimezone(timezone.utc):%H:%M}" for s in slots], utc)
 
     def test_aucun_appel_aux_anciens_horaires(self):
-        daily = watcher.DailyCalls()
+        calls = revue.RevueCalls()
+        state = {"slots_fired": {}}
         for hour in (7, 19):
-            self.assertIsNone(daily.current_slot(NOW.replace(hour=hour, minute=30)))
+            old = NOW.replace(hour=hour, minute=30)
+            self.assertIsNone(calls.current_slot(old))
+            self.assertIsNone(news.due_slot(state, old))
+        self.assertIsNotNone(news.due_slot(state, NOW.replace(hour=12, minute=15)))
 
-    def run_day(self, build):
-        """Fait défiler le créneau du matin et renvoie l'heure des appels."""
-        calls, daily = [], watcher.DailyCalls()
+    def run_morning(self, build):
+        """Fait défiler le créneau du matin et renvoie les heures de mise en file."""
+        queued, calls = [], revue.RevueCalls()
         thread = mock.Mock(side_effect=lambda target, args, daemon: mock.Mock(start=lambda: target(*args)))
-        with mock.patch.object(watcher, "build_revue", build), mock.patch.object(watcher.threading, "Thread", thread), \
-                mock.patch.object(watcher, "place_call", lambda: calls.append(now)), \
-                mock.patch.object(common, "QUIET_HOURS", "22-8"):
+        real_add = common.add_revue
+        with mock.patch.object(revue, "build_revue", build), mock.patch.object(revue.threading, "Thread", thread), \
+                mock.patch.object(revue, "add_revue", lambda r: (queued.append(now), real_add(r))):
             for second in range(0, 40 * 60, 5):
                 now = NOW.replace(minute=30) + timedelta(seconds=second)
-                if slot := daily.current_slot(now):
-                    daily.run(slot, now)
-        self.assertIsNone(watcher.DailyCalls().current_slot(NOW.replace(minute=46)))  # après un redémarrage
-        return [f"{c:%H:%M:%S}" for c in calls]
+                if slot := calls.current_slot(now):
+                    calls.run(slot, now)
+        self.assertIsNone(revue.RevueCalls().current_slot(NOW.replace(minute=46)))  # après un redémarrage
+        return [f"{q:%H:%M:%S}" for q in queued]
 
-    def test_un_seul_appel_a_l_heure_malgre_les_heures_silencieuses(self):
-        self.assertEqual(self.run_day(lambda: {"texte": "Revue.", "infos": []}), ["07:45:00"])
-        self.assertEqual(common.load_pending()["items"][0]["details"], "Revue.")
+    def test_un_seul_appel_a_l_heure(self):
+        self.assertEqual(self.run_morning(lambda: {"texte": "Revue.", "infos": []}), ["07:45:00"])
+        with mock.patch.object(common, "in_quiet_hours", return_value=False):
+            self.assertTrue(common.should_call(common.load_pending()))
 
     def test_revue_jamais_prete_appel_quand_meme(self):
-        self.assertEqual(self.run_day(lambda: None), ["07:50:00"])
+        self.assertEqual(self.run_morning(lambda: None), ["07:50:00"])
         self.assertEqual(common.load_pending()["items"][0]["details"], revue.UNAVAILABLE["texte"])
 
-    def test_revue_manquee_remplacee(self):
+    def test_revue_remplace_ce_qui_n_a_pas_ete_ecoute(self):
         common.add_news("Page changée", "", "test")
+        common.add_news("Point actus", "midi", common.DIGEST_SOURCE)
         common.add_revue({"texte": "matin", "infos": []})
         common.add_revue({"texte": "soir", "infos": []})
         self.assertEqual([i["details"] for i in common.load_pending()["items"]], ["", "soir"])
+
+    def test_point_actus_recent_rappele_a_gemini(self):
+        revue.HISTORY_DIR.mkdir()
+        event = {"delivered_at": "2026-12-27T12:16:00",
+                 "items": [{"title": "Point actus", "details": "- Cuba", "source": common.DIGEST_SOURCE}]}
+        (revue.HISTORY_DIR / "a.json").write_text(json.dumps(event), encoding="utf-8")
+        self.assertEqual([a["texte"] for a in revue.load_announced(NOW)], ["- Cuba"])
 
 
 if __name__ == "__main__":

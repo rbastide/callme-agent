@@ -42,8 +42,8 @@ docker compose exec watcher python appeler.py --maintenant "Test" "Appel de test
 ## Utilisation au quotidien
 
 - **Surveiller des pages** : mets les URL dans `WATCH_URLS` (séparées par des espaces). Au premier passage, le watcher mémorise l'état de chaque page sans appeler. Ensuite, il t'appelle à chaque changement.
-- **Appels quotidiens** : à 7h45 et 20h00, heure de Paris (`DAILY_CALLS`). Voir [Revue d'actualité](#revue-dactualité).
-- **Heures silencieuses** : `QUIET_HOURS=22-8` → pas d'appel la nuit, sauf les appels quotidiens. Les nouveautés de la nuit sont regroupées en un seul appel le matin.
+- **Appels quotidiens** : [revue d'actualité](#revue-dactualité) à 7h45 et 20h00, [point actus](#veille-dactualités) à 12h15.
+- **Heures silencieuses** : `QUIET_HOURS=22-7` → pas d'appel la nuit (les actus urgentes passent quand même). Les nouveautés de la nuit sont regroupées en un seul appel le matin.
 - **Brancher autre chose** (un cron, un pipeline CI, un script) : depuis la VM,
   ```bash
   docker compose -f /chemin/callme-agent/docker-compose.yml exec -T watcher \
@@ -55,15 +55,16 @@ docker compose exec watcher python appeler.py --maintenant "Test" "Appel de test
 
 ## Revue d'actualité
 
-Elle est lue pendant les appels quotidiens : 5 infos maximum, la plus importante en premier. Les sources et les critères d'importance sont dans **`sources.toml`**. Après une modification : `docker compose restart watcher`.
+Elle est lue pendant les appels de 7h45 et 20h00, heure de Paris (`NEWS_REVUE_SLOTS`) : 5 infos maximum, la plus importante en premier. Les sources et les critères d'importance sont dans **`sources.toml`**. Après une modification : `docker compose restart news`.
 
-- **Voir le texte sans appeler** : `docker compose exec watcher python revue.py`
-- **Filtrage** : une info sans date ou de plus de 30 jours est écartée par le code. Gemini choisit ensuite les plus importantes et rédige le texte (`NEWS_MODEL`, avec ta `GOOGLE_API_KEY`). S'il est injoignable, un tri par mots-clés prend le relais.
+- **Voir le texte sans appeler** : `docker compose exec news python revue.py`
+- **Filtrage** : une info sans date ou de plus de 30 jours est écartée par le code. Gemini choisit ensuite les plus importantes et rédige le texte. S'il est injoignable, un tri par mots-clés prend le relais.
 - **Pas de répétition** : une info déjà annoncée (d'après `data/history/`) n'est reprise que si elle évolue.
-- **Pannes** : une source en échec est notée dans `docker compose logs watcher` et ignorée. L'appel a toujours lieu.
+- **Pannes** : une source en échec est notée dans `docker compose logs news` et ignorée. L'appel a toujours lieu.
 - **Vigilance Météo-France** : crée une clé sur <https://portail-api.meteofrance.fr> (API Vigilance) et mets-la dans `METEOFRANCE_API_KEY`. Sans clé, cette source est ignorée.
 - **GDACS** : leur robots.txt n'autorise les visites qu'entre 4h00 et 6h45 UTC. Le flux est lu le matin et réutilisé le soir.
-- **Redémarrage** : si le watcher redémarre moins de 10 minutes après l'heure d'un appel non passé, il le rattrape.
+- **Point actus non écouté** : la revue suivante le remplace, pour rester à 5 infos.
+- **Redémarrage** : si le service `news` redémarre moins de 10 minutes après l'heure d'un appel non passé, il le rattrape.
 
 Tests : `python3 -m unittest discover tests`
 
@@ -82,12 +83,12 @@ Le service `news` lit des flux RSS (franceinfo, Le Monde, BBC, Numerama, CERT-FR
 
 | Niveau | Quand l'agent t'appelle |
 |---|---|
-| grosse actu (score ≥ `NEWS_MIN_SCORE`, 7 par défaut) | au prochain créneau `NEWS_CALL_SLOTS` (défaut : 7h30, 12h15, 19h30), regroupée en un « point actus » |
+| grosse actu (score ≥ `NEWS_MIN_SCORE`, 7 par défaut) | au prochain créneau `NEWS_CALL_SLOTS` (défaut : 12h15), regroupée en un « point actus » |
 | demande ton attention | au prochain créneau, annoncée en premier |
 | urgent | tout de suite, même la nuit (au plus `NEWS_URGENT_MAX_PER_DAY` fois par jour) |
 
 Pas d'actu notable → pas d'appel. Règle tes centres d'intérêt avec `NEWS_INTERESTS` et tes sources avec `NEWS_FEEDS`.
-Garde `QUIET_HOURS` compatible avec les créneaux (ex. `22-7` pour un appel à 7h30). Journal : `docker compose logs -f news`.
+Garde `QUIET_HOURS` compatible avec les créneaux (ex. `22-7` pour un appel à 7h45). Journal : `docker compose logs -f news`.
 
 ## Réglages utiles (`.env`)
 
@@ -98,8 +99,7 @@ Garde `QUIET_HOURS` compatible avec les créneaux (ex. `22-7` pour un appel à 7
 | `GEMINI_MODEL` | Vide = modèle par défaut de Pipecat. Sinon le nom d'un modèle Gemini Live |
 | `MAX_CALL_MINUTES` | Durée max d'un appel (garde-fou sur les coûts) |
 | `WATCH_INTERVAL_MIN` | Fréquence de vérification des pages |
-| `DAILY_CALLS` | Heures des appels quotidiens, à l'heure de Paris |
-| `NEWS_MODEL` | Modèle Gemini qui choisit et rédige la revue |
+| `NEWS_REVUE_SLOTS` / `NEWS_CALL_SLOTS` | Heures des revues / des points actus |
 | `METEOFRANCE_API_KEY` | Clé de l'API Vigilance (vide = source ignorée) |
 | `MIN_MINUTES_BETWEEN_CALLS` / `MAX_CALL_ATTEMPTS` | Rythme des appels et nombre d'essais |
 

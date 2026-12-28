@@ -1,6 +1,6 @@
 # Sources de la revue d'actualité lue pendant les appels quotidiens.
-# Après une modification : docker compose restart watcher
-# Pour voir le texte sans appeler : docker compose exec watcher python revue.py
+# Après une modification : docker compose restart news
+# Pour voir le texte sans appeler : docker compose exec news python revue.py
 #
 # type : rss       flux RSS
 #        html      page de liste avec des <article> datés (balise <time>)

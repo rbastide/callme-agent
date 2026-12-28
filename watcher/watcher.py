@@ -1,34 +1,23 @@
 """Surveille des pages web. Quand l'une change, enregistre la nouveauté et t'appelle.
 
 Au premier passage, il mémorise seulement l'état des pages (pas d'appel).
-Il passe aussi les deux appels quotidiens, avec la revue d'actualité (voir revue.py).
 """
 
 import difflib
 import hashlib
-import json
 import os
 import re
-import threading
 import time
 import urllib.request
-from datetime import datetime, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
 
-from common import DATA_DIR, PARIS, USER_AGENT, add_news, add_revue, load_pending, log, place_call, should_call
-from revue import UNAVAILABLE, build_revue
+from common import DATA_DIR, add_news, load_pending, log, place_call, should_call
 
 WATCH_URLS = os.getenv("WATCH_URLS", "").split()
 INTERVAL_MIN = float(os.getenv("WATCH_INTERVAL_MIN", "30"))
 SNAPSHOT_DIR = DATA_DIR / "snapshots"
-
-# Appels quotidiens, à l'heure de Paris. Ils ignorent QUIET_HOURS.
-DAILY_CALLS = os.getenv("DAILY_CALLS", "7:45 20:00").split()
-DAILY_FILE = DATA_DIR / "daily.json"
-PREPARATION = timedelta(minutes=10)  # la revue est préparée avant l'appel
-MAX_WAIT = timedelta(minutes=5)  # si elle n'est pas prête, on appelle quand même
-CATCH_UP = timedelta(minutes=10)  # redémarrage juste après l'heure : l'appel est rattrapé
+USER_AGENT = "Mozilla/5.0 (X11; Linux aarch64) AgentIA-watcher/1.0"
 
 
 class _TextExtractor(HTMLParser):
@@ -104,75 +93,12 @@ def check_url(url: str) -> None:
     add_news(title=f"Changement sur {url}", details=details, source=url)
 
 
-def daily_slots(now: datetime) -> list[datetime]:
-    """Heures des appels quotidiens du jour (heure d'été comprise)."""
-    slots = []
-    for value in DAILY_CALLS:
-        try:
-            hour, minute = (int(x) for x in value.split(":"))
-            slots.append(datetime(now.year, now.month, now.day, hour, minute, tzinfo=PARIS))
-        except ValueError:
-            log(f"DAILY_CALLS invalide : {value!r} (format attendu : 7:45 20:00)")
-    return slots
-
-
-class DailyCalls:
-    """Prépare la revue dans un fil séparé, puis passe l'appel à l'heure dite, revue prête ou non."""
-
-    def __init__(self) -> None:
-        self._last_done = ""
-        self._preparing: datetime | None = None
-        self._revue: dict | None = None
-        try:
-            self._last_done = json.loads(DAILY_FILE.read_text(encoding="utf-8"))["last_done"]
-        except (OSError, ValueError, KeyError, TypeError):
-            pass
-
-    def current_slot(self, now: datetime) -> datetime | None:
-        """Appel quotidien en préparation ou à passer maintenant."""
-        for slot in daily_slots(now):
-            if slot - PREPARATION <= now < slot + CATCH_UP and slot.isoformat() != self._last_done:
-                return slot
-        return None
-
-    def _prepare(self, slot: datetime) -> None:
-        revue = build_revue()
-        if self._preparing == slot:
-            self._revue = revue
-
-    def run(self, slot: datetime, now: datetime) -> None:
-        if self._preparing != slot:
-            log(f"Préparation de la revue pour l'appel de {slot:%H:%M}")
-            self._preparing, self._revue = slot, None
-            threading.Thread(target=self._prepare, args=(slot,), daemon=True).start()
-        if now < slot or (self._revue is None and now < slot + MAX_WAIT):
-            return
-        # Noté avant l'appel : un redémarrage ne doit pas te faire appeler deux fois
-        self._last_done = slot.isoformat()
-        try:
-            DAILY_FILE.write_text(json.dumps({"last_done": self._last_done}), encoding="utf-8")
-            add_revue(self._revue or UNAVAILABLE)
-        except OSError as exc:
-            log(f"Écriture impossible dans {DATA_DIR} : {exc}")
-        log(f"Appel quotidien de {slot:%H:%M}")
-        place_call()
-
-
 def main() -> None:
     if not WATCH_URLS:
-        log("WATCH_URLS est vide : aucune page surveillée.")
+        log("WATCH_URLS est vide : je ne surveille rien, mais je gère les appels déclenchés à la main.")
     log(f"Surveillance de {len(WATCH_URLS)} page(s) toutes les {INTERVAL_MIN:g} min")
-    log(f"Appels quotidiens (heure de Paris) : {', '.join(DAILY_CALLS) or 'aucun'}")
-    daily = DailyCalls()
     next_check = 0.0
     while True:
-        now = datetime.now(PARIS)
-        if slot := daily.current_slot(now):
-            # Les autres nouveautés attendent : elles seront annoncées dans le même appel
-            daily.run(slot, now)
-            time.sleep(5)
-            continue
-
         if time.time() >= next_check:
             for url in WATCH_URLS:
                 check_url(url)
